@@ -22,6 +22,11 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+# Pause switch. "true" publishes the single page in .github/pages-paused/ at every
+# URL instead of the wiki. Set it back to "false" and push to bring the site back.
+env:
+  SITE_PAUSED: "true"
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -30,24 +35,37 @@ jobs:
       # One-time setup: Settings > Pages > Source = "GitHub Actions", then re-run.
       - uses: actions/configure-pages@v5
       - uses: actions/setup-python@v5
+        if: env.SITE_PAUSED != 'true'
         with:
           python-version: "3.11"
       # Pinned to the versions the link-gate below is verified against (same lesson as
       # mcp<2 in validate.yml: an unpinned toolchain fails on its own schedule).
-      - run: python -m pip install "mkdocs-material==9.7.7" "mkdocs-roamlinks-plugin==0.3.2"
+      - if: env.SITE_PAUSED != 'true'
+        run: python -m pip install "mkdocs-material==9.7.7" "mkdocs-roamlinks-plugin==0.3.2"
       - name: Stage site sources (the wiki, untouched, plus an index page)
+        if: env.SITE_PAUSED != 'true'
         run: |
           mkdir -p site-src
           cp -R wiki/. site-src/
           rm -rf site-src/.obsidian
           cp "wiki/00 - START HERE.md" site-src/index.md
-      - run: mkdocs build
+      - if: env.SITE_PAUSED != 'true'
+        run: mkdocs build
       # Blocking: the wiki gates check the markdown sources, which can be perfectly valid
       # while the rendered site 404s (a link the roamlinks plugin could not resolve, a
       # path that leaves the published tree). Deploying a site with dead links is worse
       # than not deploying, because the gates stay green and nobody looks.
       - name: Check the built site for dead links
+        if: env.SITE_PAUSED != 'true'
         run: python pipeline/check_site_links.py site
+      # 404.html is what Pages serves for every other path, so old deep links land on
+      # the same page instead of a GitHub 404.
+      - name: Paused, publish the pause page only
+        if: env.SITE_PAUSED == 'true'
+        run: |
+          mkdir -p site
+          cp .github/pages-paused/index.html site/index.html
+          cp .github/pages-paused/index.html site/404.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
